@@ -1,6 +1,7 @@
 import type { jsPDF as JsPdfDocument } from "jspdf";
 import type { ProgrammeSection, ProgrammeSemaineDetail } from "@/utils/programme-semaine";
 import { getParoisseReportHeaderLines } from "@/lib/paroisse-config";
+import type { Paroisse } from "@/types/paroisse";
 
 const COLONNES = [
   "Dates",
@@ -132,16 +133,32 @@ function construireLignes(programme: ProgrammeSemaineDetail): {
       "Lecteur_2_Langue_francaise",
     ];
     const estDimancheMatin = section.champs.some((champ) => clesLecteursDimanche.includes(champ.cle));
+    const clesLecteursPremierJeudi = [
+      "Lecteur_Langue_locale",
+      "Lecteur_Langue_francaise",
+    ];
+    const estLecteursPremierJeudi = section.champs.some(
+      (champ) => clesLecteursPremierJeudi.includes(champ.cle)
+    );
+    const clesTextesBibliques = ["Texte_Biblique_1", "Texte_Biblique_2"]
+      .filter((cle) => section.champs.some((champ) => champ.cle === cle));
+    const aDeuxTextesBibliques = clesTextesBibliques.length === 2;
     const clesPrières = ["Priere_1", "Priere_2", "Priere_3"]
       .filter((cle) => section.champs.some((champ) => champ.cle === cle));
     const clesQueteurs = ["Queteur_1", "Queteur_2", "Queteur_3", "Queteur_4"]
       .filter((cle) => section.champs.some((champ) => champ.cle === cle));
     const clesLecteurs = estDimancheMatin
       ? clesLecteursDimanche
-      : section.champs.some((champ) => champ.cle === "Lecteur")
-        ? ["Lecteur"]
-        : [];
-    const prefixeLecteurs = estDimancheMatin ? ["G : ", "F : ", "G : ", "F : "] : undefined;
+      : estLecteursPremierJeudi
+        ? clesLecteursPremierJeudi
+        : section.champs.some((champ) => champ.cle === "Lecteur")
+          ? ["Lecteur"]
+          : [];
+    const prefixeLecteurs = estDimancheMatin
+      ? ["G : ", "F : ", "G : ", "F : "]
+      : estLecteursPremierJeudi
+        ? ["G : ", "F : "]
+        : undefined;
 
     // On force le nombre de sous-cases à 3 SEULEMENT le dimanche matin (3 prières distinctes)
     // Pour les autres jours, on laisse 1 seule case (pas de séparation)
@@ -156,11 +173,11 @@ function construireLignes(programme: ProgrammeSemaineDetail): {
         clesPrières.map((_, index) => `${index + 1}. `)
       )
       : construireContenuCellule(programme, section, ["Prieres_Trois_Personnes"], nombrePrieres);
-    const textesBibliques = estDimancheMatin
+    const textesBibliques = aDeuxTextesBibliques
       ? construireContenuCellule(
         programme,
         section,
-        ["Texte_Biblique_1", "Texte_Biblique_2"],
+        clesTextesBibliques,
         2,
         ["", ""]
       )
@@ -170,7 +187,7 @@ function construireLignes(programme: ProgrammeSemaineDetail): {
       programme,
       section,
       clesLecteurs,
-      estDimancheMatin ? 4 : 1,
+      estDimancheMatin ? 4 : estLecteursPremierJeudi ? 2 : 1,
       prefixeLecteurs
     );
     const queteurs = construireContenuCellule(
@@ -194,26 +211,32 @@ function construireLignes(programme: ProgrammeSemaineDetail): {
   });
 
   const hauteurs = reunions.map((section) => (
-    section.champs.some((champ) => champ.cle === "Lecteur_1_Langue_locale") ? 34 : 16
+    section.champs.some((champ) => [
+      "Lecteur_1_Langue_locale",
+      "Lecteur_Langue_locale",
+    ].includes(champ.cle)) ? 34 : 16
   ));
   return {
     rows: cellules.map((ligne) => ligne.map((cellule) => cellule.texte)),
     hauteurs,
     lignesPrioritaires: reunions.map((section) =>
-      section.champs.some((champ) => champ.cle === "Lecteur_1_Langue_locale")
+      section.champs.some((champ) => [
+        "Lecteur_1_Langue_locale",
+        "Lecteur_Langue_locale",
+      ].includes(champ.cle))
     ),
     theme,
     elementsMultiples: cellules.map((ligne) => ligne.map((cellule) => cellule.elementsMultiples)),
   };
 }
 
-function dessinerEntete(doc: JsPdfDocument, moisAnnee: string): void {
+function dessinerEntete(doc: JsPdfDocument, moisAnnee: string, paroisse: Paroisse): void {
   const largeurPage = doc.internal.pageSize.getWidth();
   const entete = [
     "EGLISE DU CHRISTIANISME CELESTE",
     "SAINT SIEGE DE PORTO-NOVO",
     "DIOCESE DU BENIN",
-    ...getParoisseReportHeaderLines(),
+    ...getParoisseReportHeaderLines(paroisse),
   ];
 
   doc.setTextColor(20, 20, 20);
@@ -239,7 +262,8 @@ function dessinerEntete(doc: JsPdfDocument, moisAnnee: string): void {
 }
 
 export async function telechargerProgrammePdf(
-  programme: ProgrammeSemaineDetail
+  programme: ProgrammeSemaineDetail,
+  paroisse: Paroisse
 ): Promise<{ blob: Blob; fileName: string }> {
   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
     import("jspdf"),
@@ -406,7 +430,7 @@ export async function telechargerProgrammePdf(
         }
       });
     },
-    didDrawPage: () => dessinerEntete(document, obtenirMoisAnnee(programme)),
+    didDrawPage: () => dessinerEntete(document, obtenirMoisAnnee(programme), paroisse),
     });
 
     return hauteursRendues;
@@ -441,7 +465,7 @@ export async function telechargerProgrammePdf(
   // Si l'espace restant est trop petit pour la signature (moins de 10mm), on passe à la page suivante
   if (hauteurPage - basPiedDePage < 10) {
     doc.addPage();
-    dessinerEntete(doc, obtenirMoisAnnee(programme));
+    dessinerEntete(doc, obtenirMoisAnnee(programme), paroisse);
     basPiedDePage = 44; // On repositionne la signature en haut de la nouvelle page
   }
 
@@ -449,8 +473,7 @@ export async function telechargerProgrammePdf(
   doc.setTextColor(20, 20, 20);
   doc.setFontSize(10);
   
-  const nomCharge = process.env.NEXT_PUBLIC_PAROISSE_CHARGE_PAROISSIAL?.trim()
-    || LIGNE_POINTILLEE;
+  const nomCharge = paroisse.chargeParoissial.trim() || LIGNE_POINTILLEE;
 
   // Les 3 parties du texte
   const texteGauche = "Le Chargé Paroissial : ";

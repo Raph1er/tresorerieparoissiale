@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ApiError, fetchWithAuth } from "@/lib/api-client";
 import { getAuthUser } from "@/lib/client-auth";
 import type { PaginatedResponse, UtilisateurResponseDTO } from "@/types/utilisateur";
+import type { Paroisse } from "@/types/paroisse";
 import {
   AlertCircle,
   ArrowRight,
@@ -26,6 +27,7 @@ interface UserFormState {
   role: RoleValue;
   actif: boolean;
   motDePasse: string;
+  paroisseId: number | "";
 }
 
 interface UserListItem {
@@ -35,6 +37,7 @@ interface UserListItem {
   role: RoleValue;
   actif: boolean;
   creeLe: string;
+  paroisseId: number;
 }
 
 export default function DashboardUtilisateursPage() {
@@ -46,6 +49,7 @@ export default function DashboardUtilisateursPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [items, setItems] = useState<UserListItem[]>([]);
+  const [paroisses, setParoisses] = useState<Paroisse[]>([]);
   const [page, setPage] = useState(1);
   const [limit] = useState(10);
   const [total, setTotal] = useState(0);
@@ -62,6 +66,7 @@ export default function DashboardUtilisateursPage() {
     role: "AUDITEUR",
     actif: true,
     motDePasse: "",
+    paroisseId: "",
   });
 
   async function chargerUtilisateurs(): Promise<void> {
@@ -85,9 +90,12 @@ export default function DashboardUtilisateursPage() {
         params.set("actif", String(statusFilter === "ACTIVE"));
       }
 
-      const response = await fetchWithAuth<PaginatedResponse<UtilisateurResponseDTO>>(
-        `/api/utilisateurs?${params.toString()}`
-      );
+      const [response, paroissesResponse] = await Promise.all([
+        fetchWithAuth<PaginatedResponse<UtilisateurResponseDTO>>(`/api/utilisateurs?${params.toString()}`),
+        isAdmin ? fetchWithAuth<{ paroisses: Paroisse[] }>("/api/admin/paroisses") : Promise.resolve(null),
+      ]);
+
+      if (paroissesResponse) setParoisses(paroissesResponse.paroisses);
 
       setItems(
         response.data.map((item) => ({
@@ -97,6 +105,7 @@ export default function DashboardUtilisateursPage() {
           role: item.role,
           actif: item.actif,
           creeLe: String(item.creeLe),
+          paroisseId: item.paroisseId,
         }))
       );
       setTotal(response.total);
@@ -114,7 +123,7 @@ export default function DashboardUtilisateursPage() {
 
   function openCreateModal() {
     setEditingUserId(null);
-    setForm({ nom: "", email: "", role: "AUDITEUR", actif: true, motDePasse: "" });
+    setForm({ nom: "", email: "", role: "AUDITEUR", actif: true, motDePasse: "", paroisseId: paroisses[0]?.id ?? "" });
     setError(null);
     setSuccessMessage(null);
     setIsModalOpen(true);
@@ -128,6 +137,7 @@ export default function DashboardUtilisateursPage() {
       role: item.role,
       actif: item.actif,
       motDePasse: "",
+      paroisseId: item.paroisseId,
     });
     setError(null);
     setSuccessMessage(null);
@@ -174,6 +184,7 @@ export default function DashboardUtilisateursPage() {
           email: string;
           role?: RoleValue;
           actif?: boolean;
+          paroisseId?: number;
         } = {
           nom: form.nom.trim(),
           email: form.email.trim(),
@@ -182,6 +193,9 @@ export default function DashboardUtilisateursPage() {
         if (isAdmin) {
           payload.role = form.role;
           payload.actif = form.actif;
+          if (editingUserId !== currentUser?.id) {
+            payload.paroisseId = Number(form.paroisseId);
+          }
         }
 
         await fetchWithAuth(`/api/utilisateurs/${editingUserId}`, {
@@ -201,6 +215,7 @@ export default function DashboardUtilisateursPage() {
             email: form.email.trim(),
             role: form.role,
             motDePasse: form.motDePasse,
+            paroisseId: Number(form.paroisseId),
           }),
         });
         setSuccessMessage("Utilisateur créé avec succès.");
@@ -230,7 +245,7 @@ export default function DashboardUtilisateursPage() {
           <div>
             <p className="text-xs uppercase tracking-[0.18em] text-bodytext font-semibold">Administration</p>
             <h1 className="mt-2 text-3xl font-bold text-dark dark:text-white">Utilisateurs</h1>
-            <p className="mt-2 text-bodytext">Gestion des comptes, rôles et statuts d'accès.</p>
+            <p className="mt-2 text-bodytext">Gestion des comptes, rôles et statuts d&apos;accès.</p>
           </div>
 
           <Link
@@ -321,6 +336,7 @@ export default function DashboardUtilisateursPage() {
               <tr className="text-left text-bodytext border-b border-border dark:border-darkborder">
                 <th className="py-3 pr-3 font-semibold">Utilisateur</th>
                 <th className="py-3 px-3 font-semibold">Rôle</th>
+                <th className="py-3 px-3 font-semibold">Paroisse</th>
                 <th className="py-3 px-3 font-semibold">Création</th>
                 <th className="py-3 px-3 text-right font-semibold">Statut</th>
                 <th className="py-3 pl-3 text-right font-semibold">Actions</th>
@@ -329,11 +345,11 @@ export default function DashboardUtilisateursPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-bodytext">Chargement des utilisateurs...</td>
+                  <td colSpan={6} className="py-8 text-center text-bodytext">Chargement des utilisateurs...</td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-bodytext">Aucun utilisateur trouvé.</td>
+                  <td colSpan={6} className="py-8 text-center text-bodytext">Aucun utilisateur trouvé.</td>
                 </tr>
               ) : (
                 items.map((item) => (
@@ -350,6 +366,7 @@ export default function DashboardUtilisateursPage() {
                       </div>
                     </td>
                     <td className="py-3 px-3 align-top text-bodytext">{item.role}</td>
+                    <td className="py-3 px-3 align-top text-bodytext">{paroisses.find((paroisse) => paroisse.id === item.paroisseId)?.nom ?? "-"}</td>
                     <td className="py-3 px-3 align-top text-bodytext">{formatDate(item.creeLe)}</td>
                     <td className="py-3 px-3 align-top text-right">
                       <span
@@ -461,6 +478,21 @@ export default function DashboardUtilisateursPage() {
                     {editingUserId ? <option value="SECRETAIRE">SECRETAIRE</option> : null}
                   </select>
                 </label>
+
+                {isAdmin ? (
+                  <label className="text-sm text-bodytext space-y-1 block">
+                    <span>Paroisse associée</span>
+                    <select
+                      required
+                      value={form.paroisseId}
+                      onChange={(event) => setForm((current) => ({ ...current, paroisseId: Number(event.target.value) }))}
+                      className="w-full rounded-xl border border-border dark:border-darkborder bg-transparent px-3 py-2 text-sm text-dark dark:text-white"
+                    >
+                      <option value="" disabled>Choisir une paroisse</option>
+                      {paroisses.map((paroisse) => <option key={paroisse.id} value={paroisse.id}>{paroisse.nom}</option>)}
+                    </select>
+                  </label>
+                ) : null}
 
                 {editingUserId ? (
                   <label className="text-sm text-bodytext space-y-2 block">

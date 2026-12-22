@@ -41,6 +41,12 @@ interface AuthSessionApi {
   user: AuthUser;
 }
 
+interface ProfileParoisseApi {
+  paroisse: {
+    nom: string;
+  };
+}
+
 const HeaderLayout = () => {
   const router = useRouter();
 
@@ -48,6 +54,7 @@ const HeaderLayout = () => {
   // On part du profil de session, puis on le rafraîchit depuis la BD pour éviter
   // d'afficher un profil obsolète après une mise à jour de compte.
   const [user, setUser] = useState<AuthUser | null>(() => getAuthUser());
+  const [paroisseNom, setParoisseNom] = useState<string | null>(null);
 
   useEffect(() => {
     const localUser = getAuthUser();
@@ -59,9 +66,13 @@ const HeaderLayout = () => {
       .then(({ user: freshUser }) => {
         setUser(freshUser);
         setAuthUser(freshUser);
+        if (freshUser.role !== "ADMIN") {
+          return fetchWithAuth<ProfileParoisseApi>("/api/profile/paroisse")
+            .then(({ paroisse }) => setParoisseNom(paroisse.nom));
+        }
       })
-      .catch(() => {
-        // En cas d'erreur temporaire, on conserve le profil local.
+      .catch((error: unknown) => {
+        console.error("Impossible de charger les informations du profil pour l’en-tête :", error);
       });
   }, []);
 
@@ -118,6 +129,9 @@ const HeaderLayout = () => {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("") ?? "U";
+  const nomAffiche = user?.role === "ADMIN"
+    ? `Administrateur ${user.nom}`
+    : paroisseNom ?? user?.nom ?? "Utilisateur";
 
   return (
     <>
@@ -172,9 +186,9 @@ const HeaderLayout = () => {
                     <span className="h-8 w-8 rounded-full bg-primary flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
                       {initiales}
                     </span>
-                    {/* Nom de l'utilisateur (caché sur petit écran) */}
+                    {/* Nom de la paroisse (ou de l'administrateur), caché sur petit écran */}
                     <span className="hidden sm:block text-sm font-medium text-dark dark:text-white">
-                      {user?.nom ?? "Utilisateur"}
+                      {nomAffiche}
                     </span>
                   </div>
                 )}

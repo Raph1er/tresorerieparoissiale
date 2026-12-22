@@ -18,6 +18,8 @@ export interface CreateUtilisateurDTO {
   motDePasse: string;
   // Rôle de l'utilisateur (ADMIN, TRESORIER, RESPONSABLE, AUDITEUR)
   role: RoleUtilisateur;
+  // Paroisse de rattachement de l'utilisateur
+  paroisseId: number;
 }
 
 /**
@@ -33,6 +35,8 @@ export interface UpdateUtilisateurDTO {
   role?: RoleUtilisateur;
   // Statut actif/inactif (optionnel)
   actif?: boolean;
+  // Paroisse de rattachement (optionnel)
+  paroisseId?: number;
 }
 
 /**
@@ -50,6 +54,8 @@ export interface UtilisateurResponseDTO {
   role: RoleUtilisateur;
   // Statut de l'utilisateur
   actif: boolean;
+  // Paroisse de rattachement
+  paroisseId: number;
   // Date de création
   creeLe: Date;
   // Date de dernière modification

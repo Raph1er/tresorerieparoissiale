@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import supabaseDb from '@/lib/supabase-db';
+import { supabaseServer } from '@/lib/supabase';
 import { hasherMotDePasse, genererToken } from '@/lib/auth';
 import logger from '@/lib/logger';
 import { validerAuthentification, validerRole } from '@/middleware/auth.middleware';
@@ -27,6 +28,7 @@ interface DataInscription {
   confirmationMotDePasse: string;
   // Rôle de l'utilisateur (ADMIN, TRESORIER, RESPONSABLE, AUDITEUR)
   role: string;
+  paroisseId: number;
 }
 
 /**
@@ -70,7 +72,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // Extraction des champs du corps de la requête
     // On utilise Partial pour permettre des champs manquants
-    const { nom, email, motDePasse, confirmationMotDePasse, role } = body;
+    const { nom, email, motDePasse, confirmationMotDePasse, role, paroisseId } = body;
 
     // ============================================================
     // VALIDATION 1 : Vérifier la présence de tous les champs requis
@@ -114,6 +116,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         { erreur: 'Rôle requis' },
         { status: 400 }
       );
+    }
+
+    if (typeof paroisseId !== 'number' || !Number.isSafeInteger(paroisseId) || paroisseId <= 0) {
+      return NextResponse.json({ erreur: 'Une paroisse valide doit être associée au compte' }, { status: 400 });
     }
 
     // ============================================================
@@ -183,6 +189,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
 
+    const { data: paroisse, error: erreurParoisse } = await supabaseServer
+      .from('paroisses')
+      .select('id')
+      .eq('id', paroisseId)
+      .maybeSingle();
+
+    if (erreurParoisse || !paroisse) {
+      return NextResponse.json({ erreur: 'La paroisse sélectionnée est introuvable' }, { status: 400 });
+    }
+
     // ============================================================
     // VALIDATION 7 : Vérifier l'unicité de l'email
     // ============================================================
@@ -230,6 +246,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         motDePasse: motDePasseHashe,
         // Rôle de l'utilisateur
         role: roleNormalise,
+        paroisseId,
         // L'utilisateur est actif par défaut lors de la création
         actif: true,
       },

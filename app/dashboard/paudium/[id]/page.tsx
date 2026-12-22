@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { getParoisseReportHeaderLines } from "@/lib/paroisse-config";
+import type { Paroisse } from "@/types/paroisse";
 
 interface CahierDetail {
   id: number;
@@ -124,6 +125,7 @@ async function fetchAllEnregistrementsCahier(cahierId: number, search?: string) 
 }
 
 async function construirePdfRapport(cahier: CahierDetail, enregistrements: EnregistrementListItem[]) {
+  const { paroisse } = await fetchWithAuth<{ paroisse: Paroisse }>("/api/profile/paroisse");
   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
     import("jspdf"),
     import("jspdf-autotable"),
@@ -137,7 +139,7 @@ async function construirePdfRapport(cahier: CahierDetail, enregistrements: Enreg
     "EGLISE DU CHRISTIANISME CELESTE",
     "SAINT SIEGE DE PORTO-NOVO",
     "DIOCESE DU BENIN",
-    ...getParoisseReportHeaderLines(),
+    ...getParoisseReportHeaderLines(paroisse),
     " Administration Paroissiale",
   ];
 
@@ -334,7 +336,12 @@ export default function CahierDetailPage() {
         params.set("search", searchTerm.trim());
       }
 
-      const response = await fetchWithAuth<any>(
+      const response = await fetchWithAuth<{
+        data: EnregistrementListItem[];
+        page: number;
+        total: number;
+        totalPages: number;
+      }>(
         `/api/paudium/${cahierId}/enregistrements?${params.toString()}`
       );
 

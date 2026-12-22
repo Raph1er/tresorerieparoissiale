@@ -4,6 +4,8 @@ import { type FormEvent, useEffect, useState } from "react";
 import { ApiError, fetchWithAuth } from "@/lib/api-client";
 import { AlertCircle, Check, ChevronDown, ChevronUp, ShieldCheck, UserRound } from "lucide-react";
 import { usePermissionContext } from "@/components/dashboard/PermissionContext";
+import Link from "next/link";
+import type { Paroisse } from "@/types/paroisse";
 
 interface AdminModule {
   key: string;
@@ -18,11 +20,13 @@ interface ManagedUser {
   role: string;
   actif: boolean;
   creeLe: string;
+  paroisseId: number;
   permissions: string[];
 }
 
 interface AdminUsersResponse {
   utilisateurs: ManagedUser[];
+  paroisses: Paroisse[];
   modules: AdminModule[];
 }
 
@@ -31,6 +35,7 @@ interface CreateUserForm {
   email: string;
   role: string;
   motDePasse: string;
+  paroisseId: number | "";
   permissions: string[];
 }
 
@@ -39,9 +44,11 @@ const PERMISSIONS_SECRETAIRE_PAR_DEFAUT = ["dashboard", "secretariat"];
 export default function AdministrationPage() {
   const currentUserId = usePermissionContext()?.id;
   const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [paroisses, setParoisses] = useState<Paroisse[]>([]);
   const [modules, setModules] = useState<AdminModule[]>([]);
   const [draftPermissions, setDraftPermissions] = useState<Record<number, string[]>>({});
   const [draftRoles, setDraftRoles] = useState<Record<number, string>>({});
+  const [draftParoisses, setDraftParoisses] = useState<Record<number, number>>({});
   const [expandedUserId, setExpandedUserId] = useState<number | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -50,6 +57,7 @@ export default function AdministrationPage() {
     email: "",
     role: "AUDITEUR",
     motDePasse: "",
+    paroisseId: "",
     permissions: [],
   });
   const [loading, setLoading] = useState(true);
@@ -63,7 +71,11 @@ export default function AdministrationPage() {
     try {
       const response = await fetchWithAuth<AdminUsersResponse>("/api/admin/utilisateurs");
       setUsers(response.utilisateurs);
+      setParoisses(response.paroisses);
       setModules(response.modules);
+      setCreateForm((current) => current.paroisseId !== "" || response.paroisses.length === 0
+        ? current
+        : { ...current, paroisseId: response.paroisses[0].id });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Impossible de charger les comptes.");
     } finally {
@@ -107,11 +119,12 @@ export default function AdministrationPage() {
           email: createForm.email,
           role: createForm.role,
           motDePasse: createForm.motDePasse,
+          paroisseId: createForm.paroisseId,
           permissions: createForm.role === "ADMIN" ? [] : createForm.permissions,
         }),
       });
       setCreateDialogOpen(false);
-      setCreateForm({ nom: "", email: "", role: "AUDITEUR", motDePasse: "", permissions: [] });
+      setCreateForm({ nom: "", email: "", role: "AUDITEUR", motDePasse: "", paroisseId: paroisses[0]?.id ?? "", permissions: [] });
       setSuccess(`Le compte de ${createForm.nom.trim()} a été créé.`);
       await loadUsers();
     } catch (err) {
@@ -161,6 +174,7 @@ export default function AdministrationPage() {
         method: "PATCH",
         body: JSON.stringify({
           role,
+          paroisseId: draftParoisses[user.id] ?? user.paroisseId,
           ...(role === "ADMIN" ? {} : { permissions }),
         }),
       });
@@ -206,13 +220,19 @@ export default function AdministrationPage() {
             <span className="rounded-xl bg-lightprimary px-3 py-2 font-medium text-primary">{users.length} comptes</span>
             <span className="rounded-xl bg-lightsuccess px-3 py-2 font-medium text-success">{activeCount} actifs</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setCreateDialogOpen(true)}
-            className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white"
-          >
-            Créer un utilisateur
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/dashboard/paroisses" className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-link dark:border-darkborder dark:text-white">
+              Gérer les paroisses
+            </Link>
+            <button
+              type="button"
+              onClick={() => setCreateDialogOpen(true)}
+              disabled={paroisses.length === 0}
+              className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              Créer un utilisateur
+            </button>
+          </div>
         </div>
       </header>
 
@@ -256,6 +276,7 @@ export default function AdministrationPage() {
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-dark dark:text-white">{user.nom}</p>
                         <p className="truncate text-sm text-bodytext">{user.email}</p>
+                        <p className="truncate text-sm text-bodytext">{paroisses.find((paroisse) => paroisse.id === user.paroisseId)?.nom ?? "Paroisse non définie"}</p>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           <span className="rounded-md bg-lightgray px-2 py-1 text-xs font-medium text-bodytext">{selectedRole}</span>
                           <span className={`rounded-md px-2 py-1 text-xs font-semibold ${user.actif ? "bg-lightsuccess text-success" : "bg-lightwarning text-warning"}`}>
@@ -292,6 +313,18 @@ export default function AdministrationPage() {
 
                   {isExpanded ? (
                     <div className="mt-5 rounded-xl border border-border bg-lightgray/40 p-4 dark:border-darkborder">
+                      <div className="mb-4 flex flex-col gap-2 sm:max-w-md">
+                        <label htmlFor={`paroisse-${user.id}`} className="text-sm font-medium text-dark dark:text-white">Paroisse associée</label>
+                        <select
+                          id={`paroisse-${user.id}`}
+                          value={draftParoisses[user.id] ?? user.paroisseId}
+                          disabled={isPending}
+                          onChange={(event) => setDraftParoisses((current) => ({ ...current, [user.id]: Number(event.target.value) }))}
+                          className="rounded-xl border border-border bg-white px-3 py-2 text-sm text-dark dark:border-darkborder dark:bg-darkgray dark:text-white"
+                        >
+                          {paroisses.map((paroisse) => <option key={paroisse.id} value={paroisse.id}>{paroisse.nom}</option>)}
+                        </select>
+                      </div>
                       <div className="mb-4 flex flex-col gap-2 sm:max-w-xs">
                         <label htmlFor={`role-${user.id}`} className="text-sm font-medium text-dark dark:text-white">Rôle</label>
                         <select
@@ -355,7 +388,7 @@ export default function AdministrationPage() {
                           onClick={() => void saveRoleAndPermissions(user)}
                           className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
                         >
-                          {isPending ? "Enregistrement…" : "Enregistrer rôle et accès"}
+                          {isPending ? "Enregistrement…" : "Enregistrer les modifications"}
                         </button>
                       </div>
                     </div>
@@ -436,6 +469,18 @@ export default function AdministrationPage() {
                   onChange={(event) => setCreateForm((current) => ({ ...current, motDePasse: event.target.value }))}
                   className="w-full rounded-xl border border-border px-3 py-2 text-dark dark:border-darkborder dark:bg-darkgray dark:text-white"
                 />
+              </label>
+              <label className="space-y-1 text-sm font-medium text-dark dark:text-white sm:col-span-2">
+                Paroisse associée
+                <select
+                  required
+                  value={createForm.paroisseId}
+                  onChange={(event) => setCreateForm((current) => ({ ...current, paroisseId: Number(event.target.value) }))}
+                  className="w-full rounded-xl border border-border px-3 py-2 text-dark dark:border-darkborder dark:bg-darkgray dark:text-white"
+                >
+                  <option value="" disabled>Choisir une paroisse</option>
+                  {paroisses.map((paroisse) => <option key={paroisse.id} value={paroisse.id}>{paroisse.nom}</option>)}
+                </select>
               </label>
             </div>
             {createForm.role === "ADMIN" ? (

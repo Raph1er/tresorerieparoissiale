@@ -3,7 +3,7 @@ import type { ChildItem, MenuItem } from "./SidebarItems";
 import { obtenirClePermissionMenu } from "@/lib/module-permissions";
 
 function filterItem(item: ChildItem, user: AuthUser): ChildItem | null {
-  if (item.id === "administration" && user.role !== "ADMIN") {
+  if ((item.id === "administration" || item.id === "paroisses-admin") && user.role !== "ADMIN") {
     return null;
   }
   const permissionKey = obtenirClePermissionMenu(item);

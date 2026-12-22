@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validerAuthentification, validerRole } from '@/middleware/auth.middleware';
 import { utilisateurService } from '@/modules/utilisateurs/utilisateur.service';
+import { supabaseServer } from '@/lib/supabase';
 import { CreateUtilisateurDTO } from '@/types/utilisateur';
 import {
   validerCreateUtilisateurDTO,
@@ -144,6 +145,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // Appelle le service pour créer l'utilisateur
     const payload: CreateUtilisateurDTO = validationBody.data;
+    const { data: paroisse, error: erreurParoisse } = await supabaseServer
+      .from('paroisses')
+      .select('id')
+      .eq('id', payload.paroisseId)
+      .maybeSingle();
+
+    if (erreurParoisse) {
+      console.error('Erreur de vérification de paroisse:', erreurParoisse);
+      return NextResponse.json({ erreur: 'Impossible de vérifier la paroisse choisie' }, { status: 500 });
+    }
+    if (!paroisse) {
+      return NextResponse.json({ erreur: 'La paroisse sélectionnée est introuvable' }, { status: 400 });
+    }
+
     const nouvelUtilisateur = await utilisateurService.createUtilisateur(payload, contexte.userId);
 
     // ================================================================

@@ -22,6 +22,18 @@ export interface DatesProgrammeSemaine {
   dimancheSoir: DateReunionProgramme;
 }
 
+export interface DatesProgrammeSemaineSpeciale {
+  dateFin: string;
+  moisAnnee: string;
+  jours: DateReunionProgramme[];
+}
+
+export const CLE_TEMPLATE_SEMAINE_PAQUES = "PROGRAMME_SEMAINE_PAQUES";
+export const CLE_TEMPLATE_SEMAINE_PENTECOTE = "PROGRAMME_SEMAINE_PENTECOTE";
+export const CLE_TEMPLATE_SEMAINE_ASCENSION = "PROGRAMME_SEMAINE_ASCENSION";
+export const CLE_TEMPLATE_PREMIER_VENDREDI_JUILLET = "PROGRAMME_PREMIER_VENDREDI_JUILLET";
+export const CLE_TEMPLATE_ANNIVERSAIRE_ECC = "PROGRAMME_ANNIVERSAIRE_ECC";
+
 export interface ProgrammeChamp {
   cle: string;
   valueKey: string;
@@ -153,6 +165,140 @@ export function calculerDatesProgrammeSemaine(dateDebut: string): DatesProgramme
     vendredi: obtenirDateReunion(semaine, 4),
     dimancheMatin: dimanche,
     dimancheSoir: dimanche,
+  };
+}
+
+function obtenirDatePaques(annee: number): Date {
+  const siecle = Math.floor(annee / 100);
+  const anneeDansSiecle = annee % 100;
+  const cycleLunaire = annee % 19;
+  const correctionSolaire = Math.floor(siecle / 4);
+  const resteSolaire = siecle % 4;
+  const correctionLunaire = Math.floor((siecle + 8) / 25);
+  const correctionCycle = Math.floor((siecle - correctionLunaire + 1) / 3);
+  const epacte = (19 * cycleLunaire + siecle - correctionSolaire - correctionCycle + 15) % 30;
+  const correctionSemaine = Math.floor(anneeDansSiecle / 4);
+  const resteSemaine = anneeDansSiecle % 4;
+  const ajustement = (32 + 2 * resteSolaire + 2 * correctionSemaine - epacte - resteSemaine) % 7;
+  const correctionFinale = Math.floor((cycleLunaire + 11 * epacte + 22 * ajustement) / 451);
+  const mois = Math.floor((epacte + ajustement - 7 * correctionFinale + 114) / 31);
+  const jour = ((epacte + ajustement - 7 * correctionFinale + 114) % 31) + 1;
+
+  return new Date(Date.UTC(annee, mois - 1, jour));
+}
+
+export function calculerDatesProgrammeSemainePascale(dateDebut: string): DatesProgrammeSemaineSpeciale {
+  const lundiChoisi = parserDateLocale(dateDebut);
+  const dimanchePaques = obtenirDatePaques(lundiChoisi.getUTCFullYear());
+  return calculerDatesSemaineAvantDimanche(dateDebut, lundiChoisi, dimanchePaques, "Pâques");
+}
+
+export function calculerDatesProgrammeSemainePentecote(dateDebut: string): DatesProgrammeSemaineSpeciale {
+  const lundiChoisi = parserDateLocale(dateDebut);
+  const dimanchePentecote = obtenirDatePaques(lundiChoisi.getUTCFullYear());
+  dimanchePentecote.setUTCDate(dimanchePentecote.getUTCDate() + 49);
+  return calculerDatesSemaineAvantDimanche(dateDebut, lundiChoisi, dimanchePentecote, "la Pentecôte");
+}
+
+export function calculerDatesProgrammeSemaineAscension(dateDebut: string): DatesProgrammeSemaineSpeciale {
+  const lundiChoisi = parserDateLocale(dateDebut);
+  const jeudiAscension = obtenirDatePaques(lundiChoisi.getUTCFullYear());
+  jeudiAscension.setUTCDate(jeudiAscension.getUTCDate() + 39);
+
+  const lundiAttendu = new Date(jeudiAscension);
+  lundiAttendu.setUTCDate(lundiAttendu.getUTCDate() - 3);
+  const dateDebutAttendue = lundiAttendu.toISOString().slice(0, 10);
+  if (dateDebut !== dateDebutAttendue) {
+    throw new Error(
+      `Pour le modèle Ascension, choisissez le lundi ${dateDebutAttendue}, qui précède le jeudi de l’Ascension.`
+    );
+  }
+
+  const dimancheFin = new Date(jeudiAscension);
+  dimancheFin.setUTCDate(dimancheFin.getUTCDate() + 3);
+  return {
+    dateFin: dimancheFin.toISOString().slice(0, 10),
+    moisAnnee: obtenirMoisAnnee(lundiChoisi),
+    jours: Array.from({ length: 6 }, (_, index) => obtenirDateReunion(lundiChoisi, index)),
+  };
+}
+
+export function calculerDatesPremierVendrediJuillet(dateDebut: string): DatesProgrammeSemaineSpeciale {
+  const lundiChoisi = parserDateLocale(dateDebut);
+  const premierJuillet = new Date(Date.UTC(lundiChoisi.getUTCFullYear(), 6, 1));
+  const decalageVersVendredi = (5 - premierJuillet.getUTCDay() + 7) % 7;
+  const premierVendredi = new Date(premierJuillet);
+  premierVendredi.setUTCDate(premierVendredi.getUTCDate() + decalageVersVendredi);
+
+  const lundiAttendu = new Date(premierVendredi);
+  lundiAttendu.setUTCDate(lundiAttendu.getUTCDate() - 4);
+  const dateDebutAttendue = lundiAttendu.toISOString().slice(0, 10);
+  if (dateDebut !== dateDebutAttendue) {
+    throw new Error(
+      `Pour ce modèle, choisissez le lundi ${dateDebutAttendue}, qui précède le premier vendredi de juillet.`
+    );
+  }
+
+  const dimancheFin = new Date(lundiChoisi);
+  dimancheFin.setUTCDate(dimancheFin.getUTCDate() + 6);
+  return {
+    dateFin: dimancheFin.toISOString().slice(0, 10),
+    moisAnnee: obtenirMoisAnnee(lundiChoisi),
+    jours: Array.from({ length: 6 }, (_, index) => obtenirDateReunion(lundiChoisi, index)),
+  };
+}
+
+export function semaineContientPremierJeudi(dateDebut: string): boolean {
+  const lundi = parserDateLocale(dateDebut);
+  const jeudi = new Date(lundi);
+  jeudi.setUTCDate(jeudi.getUTCDate() + 3);
+  return jeudi.getUTCDate() <= 7;
+}
+
+export function calculerDatesProgrammeAnniversaireECC(
+  dateDebut: string
+): DatesProgrammeSemaineSpeciale {
+  const lundi = parserDateLocale(dateDebut);
+  const dateAnniversaire = new Date(Date.UTC(lundi.getUTCFullYear(), 8, 29));
+  const decalage = Math.floor((dateAnniversaire.getTime() - lundi.getTime()) / 86_400_000);
+  if (decalage < 0 || decalage > 6) {
+    const lundiAttendu = new Date(dateAnniversaire);
+    lundiAttendu.setUTCDate(lundiAttendu.getUTCDate() - ((lundiAttendu.getUTCDay() + 6) % 7));
+    throw new Error(
+      `Pour ce modèle, choisissez le lundi ${lundiAttendu.toISOString().slice(0, 10)} de la semaine contenant le 29 septembre.`
+    );
+  }
+
+  const dimanche = new Date(lundi);
+  dimanche.setUTCDate(dimanche.getUTCDate() + 6);
+  return {
+    dateFin: dimanche.toISOString().slice(0, 10),
+    moisAnnee: obtenirMoisAnnee(lundi),
+    jours: Array.from({ length: 7 }, (_, index) => obtenirDateReunion(lundi, index)),
+  };
+}
+
+function calculerDatesSemaineAvantDimanche(
+  dateDebut: string,
+  lundiChoisi: Date,
+  dimancheEvenement: Date,
+  nomEvenement: string
+): DatesProgrammeSemaineSpeciale {
+  const lundiAttendu = new Date(dimancheEvenement);
+  lundiAttendu.setUTCDate(lundiAttendu.getUTCDate() - 6);
+  const dateDebutAttendue = lundiAttendu.toISOString().slice(0, 10);
+
+  if (dateDebut !== dateDebutAttendue) {
+    throw new Error(
+      `Pour ce modèle, choisissez le lundi ${dateDebutAttendue}, qui précède le dimanche de ${nomEvenement}.`
+    );
+  }
+
+  const jours = Array.from({ length: 6 }, (_, index) => obtenirDateReunion(lundiChoisi, index));
+  return {
+    dateFin: dimancheEvenement.toISOString().slice(0, 10),
+    moisAnnee: obtenirMoisAnnee(lundiChoisi),
+    jours,
   };
 }
 

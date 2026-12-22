@@ -78,7 +78,7 @@ export function validerCreateUtilisateurDTO(payload: unknown): ValidationResult<
 		return { success: false, error: 'Payload JSON invalide' };
 	}
 
-	const { nom, email, motDePasse, role } = payload;
+	const { nom, email, motDePasse, role, paroisseId } = payload;
 
 	if (typeof nom !== 'string' || !nom.trim()) {
 		return { success: false, error: 'Nom requis et doit être valide' };
@@ -96,6 +96,10 @@ export function validerCreateUtilisateurDTO(payload: unknown): ValidationResult<
 	if (!roleValide) {
 		return { success: false, error: 'Rôle invalide' };
 	}
+	const paroisseIdValide = parserEntierPositif(paroisseId);
+	if (!paroisseIdValide) {
+		return { success: false, error: 'Paroisse requise' };
+	}
 	if (roleValide === 'SECRETAIRE') {
 		return { success: false, error: 'Créez un compte Secrétaire depuis Gestion des accès afin de lui attribuer ses modules.' };
 	}
@@ -107,6 +111,7 @@ export function validerCreateUtilisateurDTO(payload: unknown): ValidationResult<
 			email: email.trim().toLowerCase(),
 			motDePasse,
 			role: roleValide,
+			paroisseId: paroisseIdValide,
 		},
 	};
 }
@@ -116,7 +121,7 @@ export function validerUpdateUtilisateurDTO(payload: unknown): ValidationResult<
 		return { success: false, error: 'Payload JSON invalide' };
 	}
 
-	const { nom, email, role, actif } = payload;
+	const { nom, email, role, actif, paroisseId } = payload;
 	const data: UpdateUtilisateurDTO = {};
 
 	if (nom !== undefined) {
@@ -147,6 +152,14 @@ export function validerUpdateUtilisateurDTO(payload: unknown): ValidationResult<
 			return { success: false, error: 'Le champ actif doit être true ou false' };
 		}
 		data.actif = actifValide;
+	}
+
+	if (paroisseId !== undefined) {
+		const paroisseIdValide = parserEntierPositif(paroisseId);
+		if (!paroisseIdValide) {
+			return { success: false, error: 'Paroisse invalide' };
+		}
+		data.paroisseId = paroisseIdValide;
 	}
 
 	if (Object.keys(data).length === 0) {

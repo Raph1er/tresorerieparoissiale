@@ -37,6 +37,8 @@ export class UtilisateurRepository {
         motDePasse: data.motDePasse,
         // Rôle assigné
         role: data.role,
+        // Paroisse de rattachement
+        paroisseId: data.paroisseId,
         // Actif par défaut
         actif: true,
       },
@@ -47,6 +49,7 @@ export class UtilisateurRepository {
         email: true,
         role: true,
         actif: true,
+        paroisseId: true,
         creeLe: true,
         modifieLe: true,
         // Exclut le mot de passe
@@ -71,6 +74,7 @@ export class UtilisateurRepository {
         email: true,
         role: true,
         actif: true,
+        paroisseId: true,
         creeLe: true,
         modifieLe: true,
         motDePasse: false,
@@ -96,6 +100,7 @@ export class UtilisateurRepository {
         motDePasse: true,
         role: true,
         actif: true,
+        paroisseId: true,
         creeLe: true,
         modifieLe: true,
       },
@@ -132,6 +137,10 @@ export class UtilisateurRepository {
       updateData.actif = data.actif;
     }
 
+    if (data.paroisseId !== undefined) {
+      updateData.paroisseId = data.paroisseId;
+    }
+
     // Met à jour l'utilisateur en base de données
     return supabaseDb.utilisateur.update({
       where: { id },
@@ -143,6 +152,7 @@ export class UtilisateurRepository {
         email: true,
         role: true,
         actif: true,
+        paroisseId: true,
         creeLe: true,
         modifieLe: true,
         motDePasse: false,
@@ -170,6 +180,7 @@ export class UtilisateurRepository {
         email: true,
         role: true,
         actif: true,
+        paroisseId: true,
         creeLe: true,
         modifieLe: true,
         motDePasse: false,
@@ -243,6 +254,7 @@ export class UtilisateurRepository {
         email: true,
         role: true,
         actif: true,
+        paroisseId: true,
         creeLe: true,
         modifieLe: true,
         motDePasse: false,

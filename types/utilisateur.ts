@@ -13,6 +13,7 @@ export interface CreateUtilisateurDTO {
 	email: string;
 	motDePasse: string;
 	role: RoleUtilisateur;
+	paroisseId: number;
 }
 
 /**
@@ -23,6 +24,7 @@ export interface UpdateUtilisateurDTO {
 	email?: string;
 	role?: RoleUtilisateur;
 	actif?: boolean;
+	paroisseId?: number;
 }
 
 /**
@@ -34,6 +36,7 @@ export interface UtilisateurResponseDTO {
 	email: string;
 	role: RoleUtilisateur;
 	actif: boolean;
+	paroisseId: number;
 	creeLe: Date;
 	modifieLe: Date;
 }

@@ -130,6 +130,12 @@ const SidebarContent: MenuItem[] = [
         id: "administration",
         url: "/dashboard/administration",
       },
+      {
+        name: "Paroisses",
+        icon: "solar:buildings-2-line-duotone",
+        id: "paroisses-admin",
+        url: "/dashboard/paroisses",
+      },
     ],
   },
 

@@ -17,9 +17,21 @@ import {
 } from "lucide-react";
 import { usePermissionContext } from "@/components/dashboard/PermissionContext";
 import { ApiError, fetchWithAuth } from "@/lib/api-client";
+import type { Paroisse } from "@/types/paroisse";
 import {
+  CLE_TEMPLATE_ANNIVERSAIRE_ECC,
+  CLE_TEMPLATE_SEMAINE_ASCENSION,
+  CLE_TEMPLATE_SEMAINE_PENTECOTE,
+  CLE_TEMPLATE_SEMAINE_PAQUES,
+  CLE_TEMPLATE_PREMIER_VENDREDI_JUILLET,
   calculerDatesProgrammeSemaine,
+  calculerDatesProgrammeAnniversaireECC,
+  calculerDatesProgrammeSemaineAscension,
+  calculerDatesPremierVendrediJuillet,
+  calculerDatesProgrammeSemainePentecote,
+  calculerDatesProgrammeSemainePascale,
   formaterLibelleSemaine,
+  semaineContientPremierJeudi,
   type ProgrammeSemaineDetail,
   type ProgrammeTemplateListe,
 } from "@/utils/programme-semaine";
@@ -58,6 +70,7 @@ function messageErreur(error: unknown, fallback: string): string {
 export default function ProgrammeSemainePage() {
   const role = usePermissionContext()?.role;
   const estAdministrateur = role === "ADMIN";
+  const roleProgramme = estAdministrateur ? "ADMIN" : role ? "SECRETAIRE" : null;
   const [templates, setTemplates] = useState<ProgrammeTemplateListe[]>([]);
   const [modeleId, setModeleId] = useState("");
   const [dateDebut, setDateDebut] = useState("");
@@ -104,15 +117,70 @@ export default function ProgrammeSemainePage() {
   const apercuSemaine = useMemo(() => {
     if (!dateDebut) return null;
     try {
+      const cleModele = estAdministrateur
+        ? templates.find((template) => String(template.id) === modeleId)?.cle
+        : null;
+      const detailsPremierJeudi = semaineContientPremierJeudi(dateDebut)
+        ? "Le culte du premier jeudi à 00 h sera ajouté automatiquement."
+        : null;
+      const ajouterDetailsPremierJeudi = (details: string): string => (
+        detailsPremierJeudi ? `${details} ${detailsPremierJeudi}` : details
+      );
+      if (cleModele === CLE_TEMPLATE_ANNIVERSAIRE_ECC) {
+        const dates = calculerDatesProgrammeAnniversaireECC(dateDebut);
+        return {
+          libelle: formaterLibelleSemaine(dateDebut, dates.dateFin),
+          moisAnnee: dates.moisAnnee,
+          details: ajouterDetailsPremierJeudi(
+            "Culte anniversaire de l’ECC le 29 septembre à 22 h, avec les mêmes champs que le culte du dimanche à 10 h."
+          ),
+        };
+      }
+      if (cleModele === CLE_TEMPLATE_SEMAINE_PAQUES) {
+        const dates = calculerDatesProgrammeSemainePascale(dateDebut);
+        return {
+          libelle: formaterLibelleSemaine(dateDebut, dates.dateFin),
+          moisAnnee: dates.moisAnnee,
+          details: ajouterDetailsPremierJeudi("30 cultes quotidiens, plus le culte spécial du jeudi à 22 h, en plus du programme standard."),
+        };
+      }
+      if (cleModele === CLE_TEMPLATE_SEMAINE_PENTECOTE) {
+        const dates = calculerDatesProgrammeSemainePentecote(dateDebut);
+        return {
+          libelle: formaterLibelleSemaine(dateDebut, dates.dateFin),
+          moisAnnee: dates.moisAnnee,
+          details: ajouterDetailsPremierJeudi("30 cultes quotidiens du lundi à 00 h au samedi à 18 h, en plus du programme standard."),
+        };
+      }
+      if (cleModele === CLE_TEMPLATE_SEMAINE_ASCENSION) {
+        const dates = calculerDatesProgrammeSemaineAscension(dateDebut);
+        const jeudiAscension = dates.jours[3];
+        return {
+          libelle: formaterLibelleSemaine(dateDebut, dates.dateFin),
+          moisAnnee: dates.moisAnnee,
+          details: ajouterDetailsPremierJeudi(`Culte de l’Ascension le ${jeudiAscension.libelle} à 10 h, avec deux textes bibliques, en plus du programme standard.`),
+        };
+      }
+      if (cleModele === CLE_TEMPLATE_PREMIER_VENDREDI_JUILLET) {
+        const dates = calculerDatesPremierVendrediJuillet(dateDebut);
+        const vendredi = dates.jours[4];
+        return {
+          libelle: formaterLibelleSemaine(dateDebut, dates.dateFin),
+          moisAnnee: dates.moisAnnee,
+          details: ajouterDetailsPremierJeudi(`Le culte habituel du vendredi à 19 h (${vendredi.libelle}) comporte deux textes bibliques.`),
+        };
+      }
+
       const dates = calculerDatesProgrammeSemaine(dateDebut);
       return {
         libelle: formaterLibelleSemaine(dateDebut, dates.dimancheMatin.date),
         moisAnnee: dates.moisAnnee,
+        ...(detailsPremierJeudi ? { details: detailsPremierJeudi } : {}),
       };
     } catch (error) {
       return { erreur: error instanceof Error ? error.message : "Date invalide." };
     }
-  }, [dateDebut]);
+  }, [dateDebut, estAdministrateur, modeleId, templates]);
 
   useEffect(() => {
     const requestId = requeteCourante.current + 1;
@@ -222,7 +290,7 @@ export default function ProgrammeSemainePage() {
 
   const champsModifies = programme
     ? programme.structure.sections.flatMap((section) => section.champs)
-      .filter((champ) => champ.modifiablePar === role && !champ.calcule)
+      .filter((champ) => champ.modifiablePar === roleProgramme && !champ.calcule)
       .some((champ) => (programme.valeurs[champ.valueKey] ?? "") !== (valeursInitiales[champ.valueKey] ?? ""))
     : false;
 
@@ -238,7 +306,7 @@ export default function ProgrammeSemainePage() {
 
     const valeurs = Object.fromEntries(
       programme.structure.sections.flatMap((section) => section.champs)
-        .filter((champ) => champ.modifiablePar === role && !champ.calcule)
+        .filter((champ) => champ.modifiablePar === roleProgramme && !champ.calcule)
         .filter((champ) => (programme.valeurs[champ.valueKey] ?? "") !== (valeursInitiales[champ.valueKey] ?? ""))
         .map((champ) => [champ.valueKey, programme.valeurs[champ.valueKey] ?? ""])
     );
@@ -270,7 +338,8 @@ export default function ProgrammeSemainePage() {
     setErreur(null);
     try {
       const { telechargerProgrammePdf } = await import("@/utils/programme-pdf");
-      const pdf = await telechargerProgrammePdf(programme);
+      const { paroisse } = await fetchWithAuth<{ paroisse: Paroisse }>("/api/profile/paroisse");
+      const pdf = await telechargerProgrammePdf(programme, paroisse);
       setDocumentPdf(pdf);
       setNumeroWhatsApp("");
       setErreurPartage(null);
@@ -419,6 +488,9 @@ export default function ProgrammeSemainePage() {
             <div className="flex min-w-0 flex-col justify-center rounded-xl border border-border bg-lightgray/30 px-4 py-3 dark:border-darkborder dark:bg-dark">
               <p className="text-sm font-semibold leading-6 text-dark dark:text-white">{apercuSemaine.libelle}</p>
               <p className="mt-1 text-xs font-medium uppercase tracking-wide text-bodytext">{apercuSemaine.moisAnnee}</p>
+              {"details" in apercuSemaine ? (
+                <p className="mt-1 text-xs text-bodytext">{apercuSemaine.details}</p>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -427,7 +499,12 @@ export default function ProgrammeSemainePage() {
             <p role="alert" className="mt-3 text-sm text-error">{apercuSemaine.erreur}</p>
           ) : (
             <div className="mt-4 flex flex-col gap-1 border-t border-border pt-3 dark:border-darkborder sm:flex-row sm:items-center sm:justify-between">
-              <p className="font-semibold text-dark dark:text-white">{apercuSemaine.libelle}</p>
+              <div>
+                <p className="font-semibold text-dark dark:text-white">{apercuSemaine.libelle}</p>
+                {"details" in apercuSemaine ? (
+                  <p className="mt-1 text-sm text-bodytext">{apercuSemaine.details}</p>
+                ) : null}
+              </div>
               <p className="text-sm font-medium text-bodytext">{apercuSemaine.moisAnnee}</p>
             </div>
           )
@@ -545,7 +622,7 @@ export default function ProgrammeSemainePage() {
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                   {section.champs.map((champ) => {
-                    const editable = champ.modifiablePar === role && !champ.calcule;
+                    const editable = champ.modifiablePar === roleProgramme && !champ.calcule;
                     const valeur = obtenirValeurAffichee(champ.valueKey);
                     const estDejaEnregistre = Boolean(valeursInitiales[champ.valueKey]?.trim())
                       && valeur === valeursInitiales[champ.valueKey];

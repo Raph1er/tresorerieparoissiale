@@ -44,10 +44,12 @@ export async function PATCH(
   const hasStatus = Object.prototype.hasOwnProperty.call(payload, 'actif');
   const hasPermissions = Object.prototype.hasOwnProperty.call(payload, 'permissions');
   const hasRole = Object.prototype.hasOwnProperty.call(payload, 'role');
+  const hasParoisse = Object.prototype.hasOwnProperty.call(payload, 'paroisseId');
   if (
-    keys.some((key) => key !== 'actif' && key !== 'permissions' && key !== 'role')
-    || (!hasStatus && !hasPermissions && !hasRole)
+    keys.some((key) => key !== 'actif' && key !== 'permissions' && key !== 'role' && key !== 'paroisseId')
+    || (!hasStatus && !hasPermissions && !hasRole && !hasParoisse)
     || (hasStatus && typeof payload.actif !== 'boolean')
+    || (hasParoisse && (!Number.isSafeInteger(payload.paroisseId) || Number(payload.paroisseId) <= 0))
     || (hasRole && (
       typeof payload.role !== 'string'
       || !['ADMIN', 'TRESORIER', 'RESPONSABLE', 'AUDITEUR', 'SECRETAIRE'].some((role) => role === payload.role)
@@ -111,12 +113,16 @@ export async function PATCH(
     p_role: hasRole ? payload.role as string : null,
     p_module_keys: moduleKeys,
     p_allowed_module_keys: MODULE_PERMISSIONS.map((module) => module.key),
+    p_paroisse_id: hasParoisse ? Number(payload.paroisseId) : null,
   });
 
   if (error) {
     const message = error.message ?? '';
     if (message.includes('USER_NOT_FOUND')) {
       return NextResponse.json({ erreur: 'Utilisateur introuvable' }, { status: 404 });
+    }
+    if (message.includes('PARISH_NOT_FOUND')) {
+      return NextResponse.json({ erreur: 'La paroisse sélectionnée est introuvable' }, { status: 400 });
     }
     if (message.includes('LAST_ACTIVE_ADMIN')) {
       return NextResponse.json(

@@ -25,12 +25,22 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const { data: utilisateurs, error: erreurUtilisateurs } = await supabaseServer
     .from('utilisateurs')
-    .select('id, nom, email, role, actif, cree_le')
+    .select('id, nom, email, role, actif, cree_le, paroisse_id')
     .order('nom', { ascending: true });
 
   if (erreurUtilisateurs) {
     console.error('Erreur GET /api/admin/utilisateurs:', erreurUtilisateurs);
     return NextResponse.json({ erreur: 'Impossible de charger les utilisateurs' }, { status: 500 });
+  }
+
+  const { data: paroisses, error: erreurParoisses } = await supabaseServer
+    .from('paroisses')
+    .select('id, nom, region, sous_region, bp, charge_paroissial')
+    .order('nom', { ascending: true });
+
+  if (erreurParoisses) {
+    console.error('Erreur de chargement des paroisses administrateur:', erreurParoisses);
+    return NextResponse.json({ erreur: 'Impossible de charger les paroisses' }, { status: 500 });
   }
 
   const utilisateurIds = (utilisateurs ?? []).map((utilisateur) => utilisateur.id);
@@ -62,7 +72,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         role: utilisateur.role,
         actif: utilisateur.actif,
         creeLe: utilisateur.cree_le,
+        paroisseId: utilisateur.paroisse_id,
         permissions: permissionsParUtilisateur.get(utilisateur.id) ?? [],
+      })),
+      paroisses: (paroisses ?? []).map((paroisse) => ({
+        id: paroisse.id,
+        nom: paroisse.nom,
+        region: paroisse.region,
+        sousRegion: paroisse.sous_region,
+        bp: paroisse.bp,
+        chargeParoissial: paroisse.charge_paroissial,
       })),
       modules: MODULE_PERMISSIONS,
     },
@@ -93,7 +112,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const data = body as Record<string, unknown>;
-  const allowedFields = new Set(['nom', 'email', 'role', 'motDePasse', 'permissions']);
+  const allowedFields = new Set(['nom', 'email', 'role', 'motDePasse', 'permissions', 'paroisseId']);
   if (Object.keys(data).some((key) => !allowedFields.has(key))) {
     return NextResponse.json({ erreur: 'Données de création invalides' }, { status: 400 });
   }
@@ -103,6 +122,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const role = data.role;
   const motDePasse = data.motDePasse;
   const permissions = data.permissions;
+  const paroisseId = data.paroisseId;
 
   if (nom.length < 2 || nom.length > 120) {
     return NextResponse.json({ erreur: 'Le nom doit contenir entre 2 et 120 caractères' }, { status: 400 });
@@ -112,6 +132,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
   if (!estRoleAutorise(role)) {
     return NextResponse.json({ erreur: 'Rôle invalide' }, { status: 400 });
+  }
+  if (!Number.isSafeInteger(paroisseId) || Number(paroisseId) <= 0) {
+    return NextResponse.json({ erreur: 'Une paroisse valide doit être associée au compte' }, { status: 400 });
   }
   if (
     typeof motDePasse !== 'string'
@@ -158,6 +181,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     p_role: role,
     p_module_keys: moduleKeys,
     p_allowed_module_keys: MODULE_PERMISSIONS.map((module) => module.key),
+    p_paroisse_id: Number(paroisseId),
   });
 
   if (error) {
@@ -167,13 +191,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error.message.includes('ADMIN_REQUIRED')) {
       return NextResponse.json({ erreur: 'Accès administrateur requis' }, { status: 403 });
     }
+    if (error.message.includes('PARISH_NOT_FOUND')) {
+      return NextResponse.json({ erreur: 'La paroisse sélectionnée est introuvable' }, { status: 400 });
+    }
     if (
       error.code === 'PGRST202'
       || error.message.includes('rpc_admin_create_user')
     ) {
       console.error('RPC rpc_admin_create_user absent ou obsolète dans Supabase:', error);
       return NextResponse.json(
-        { erreur: 'La base Supabase n’est pas à jour. Réexécutez le script supabase/admin_permissions.sql puis réessayez.' },
+        { erreur: 'La base Supabase n’est pas à jour. Exécutez supabase/paroisses.sql puis réessayez.' },
         { status: 503 }
       );
     }

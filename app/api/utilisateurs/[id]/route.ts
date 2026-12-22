@@ -208,7 +208,7 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
     // ÉTAPE 5 : Mettre à jour l'utilisateur (ADMIN)
     // ================================================================
 
-    if (bodyValide.role !== undefined || bodyValide.actif !== undefined) {
+    if (bodyValide.role !== undefined || bodyValide.actif !== undefined || bodyValide.paroisseId !== undefined) {
       if (id === contexte.userId) {
         return NextResponse.json(
           { erreur: 'Vous ne pouvez pas modifier votre propre rôle ou statut' },
@@ -225,6 +225,7 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
           ? ['dashboard', 'secretariat']
           : null,
         p_allowed_module_keys: MODULE_PERMISSIONS.map((module) => module.key),
+        p_paroisse_id: bodyValide.paroisseId ?? null,
       });
 
       if (erreurAcces) {
@@ -236,6 +237,9 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
         }
         if (erreurAcces.message.includes('USER_NOT_FOUND')) {
           return NextResponse.json({ erreur: 'Utilisateur introuvable' }, { status: 404 });
+        }
+        if (erreurAcces.message.includes('PARISH_NOT_FOUND')) {
+          return NextResponse.json({ erreur: 'La paroisse sélectionnée est introuvable' }, { status: 400 });
         }
         console.error('Erreur changement rôle/statut utilisateur:', erreurAcces);
         return NextResponse.json({ erreur: 'La modification des accès a échoué' }, { status: 500 });

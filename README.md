@@ -90,6 +90,57 @@ idempotent : il crée ou met à jour le type, ses sections et les définitions d
 champs, sans créer de programme hebdomadaire ni de contenu à remplir. Pour une
 base MySQL gérée par Prisma, la migration correspondante est
 `prisma/migrations/20261104150000_secretariat_programme_templates`.
+Le modèle « Semaine pascale » s’ajoute en exécutant ensuite
+[`supabase/secretariat_programme_semaine_pascale.sql`](./supabase/secretariat_programme_semaine_pascale.sql)
+dans le SQL Editor Supabase. Il conserve les réunions standard et ajoute cinq
+cultes quotidiens du lundi au samedi précédant Pâques, à 00 h, 10 h, 13 h, 16 h
+et 18 h. L’administrateur doit choisir le lundi précédant le dimanche de Pâques
+selon le calendrier grégorien (par exemple le 30 mars en 2026); les dates des
+cultes pascals sont alors calculées automatiquement. Il comprend également un
+culte supplémentaire le jeudi à 22 h avec deux textes bibliques. Réexécuter ce
+script après une évolution du modèle ajoute les nouvelles sections manquantes aux
+fiches pascales déjà créées, sans remplacer les valeurs déjà saisies.
+
+Le modèle « Semaine sainte de Pentecôte » s’ajoute en exécutant
+[`supabase/secretariat_programme_semaine_pentecote.sql`](./supabase/secretariat_programme_semaine_pentecote.sql)
+dans le SQL Editor Supabase. Il conserve les réunions standard et ajoute cinq
+cultes quotidiens du lundi au samedi précédant le dimanche de Pentecôte, à 00 h,
+10 h, 13 h, 16 h et 18 h, sans culte supplémentaire le jeudi à 22 h.
+L’administrateur choisit le lundi précédant le dimanche de Pentecôte selon le
+calendrier grégorien (par exemple le 18 mai en 2026); les dates des cultes sont
+calculées automatiquement.
+
+Le modèle « Premier vendredi de juillet » s’ajoute en exécutant
+[`supabase/secretariat_programme_premier_vendredi_juillet.sql`](./supabase/secretariat_programme_premier_vendredi_juillet.sql)
+dans le SQL Editor Supabase. Il conserve les réunions standard et remplace, pour
+la semaine contenant le premier vendredi de juillet, le texte unique du culte
+habituel de vendredi à 19 h par deux textes bibliques (par exemple, lundi 29 juin
+en 2026).
+
+Lorsqu’une semaine contient le premier jeudi d’un mois, le culte du jeudi à 00 h
+est automatiquement ajouté à tout modèle qui ne le contient pas déjà. Ses champs
+sont repris du modèle « 1er Jeudi ». Cette règle s’applique à la création des
+nouvelles fiches; les structures des fiches déjà créées restent inchangées.
+Ce culte comporte un seul texte biblique et deux lecteurs, l’un en langue locale
+et l’autre en français. Pour mettre à jour le modèle de référence Supabase,
+exécutez [`supabase/secretariat_premier_jeudi_lecteurs_bilingues.sql`](./supabase/secretariat_premier_jeudi_lecteurs_bilingues.sql).
+
+Le modèle « Semaine de l’Ascension » s’ajoute en exécutant
+[`supabase/secretariat_programme_semaine_ascension.sql`](./supabase/secretariat_programme_semaine_ascension.sql)
+dans le SQL Editor Supabase. Il conserve les réunions standard et ajoute le
+culte du jeudi de l’Ascension à 10 h avec deux textes bibliques. L’administrateur
+choisit le lundi de la semaine contenant l’Ascension (par exemple le 11 mai en
+2026); la date du culte est calculée selon le calendrier grégorien.
+
+Le modèle « Anniversaire de l’ECC » s’ajoute en exécutant
+[`supabase/secretariat_programme_anniversaire_ecc.sql`](./supabase/secretariat_programme_anniversaire_ecc.sql)
+dans le SQL Editor Supabase. Il conserve les réunions standard et ajoute,
+chaque année le 29 septembre à 22 h, un culte avec les mêmes champs que le culte
+du dimanche à 10 h. L’administrateur choisit le lundi de la semaine contenant
+le 29 septembre (par exemple le 28 septembre en 2026); la date du culte est
+générée automatiquement. Réexécuter le script complète aussi les champs des
+réunions standard; à l’ouverture, les anciennes fiches créées avec une structure
+incomplète sont réparées sans effacer les valeurs déjà saisies.
 
 L’administrateur choisit le modèle et le lundi, puis confirme explicitement
 l’association de ce modèle à la semaine. Une seule association active existe par

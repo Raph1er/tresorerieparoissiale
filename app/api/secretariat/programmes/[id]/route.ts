@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { validerAuthentification, validerRole } from "@/middleware/auth.middleware";
+import { validerAuthentification } from "@/middleware/auth.middleware";
 import { supabaseServer } from "@/lib/supabase";
-import type { ProgrammeSemaineDetail, ProgrammeStructure } from "@/utils/programme-semaine";
-
-const ROLES_SECRETARIAT = ["ADMIN", "SECRETAIRE"];
+import {
+  calculerDatesProgrammeSemaine,
+  type ProgrammeChamp,
+  type ProgrammeSection,
+  type ProgrammeSemaineDetail,
+  type ProgrammeStructure,
+} from "@/utils/programme-semaine";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -14,6 +18,44 @@ function analyserId(value: string): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+function obtenirValeurCalculee(
+  section: ProgrammeSection,
+  champ: ProgrammeChamp,
+  dateDebut: string
+): string | null {
+  if (champ.calcul === "MOIS_ANNEE_SEMAINE") {
+    return calculerDatesProgrammeSemaine(dateDebut).moisAnnee;
+  }
+
+  if (champ.calcul === "DATE_CALENDRIER" && section.dateReunion) {
+    const date = new Date(`${section.dateReunion}T00:00:00.000Z`);
+    const jour = new Intl.DateTimeFormat("fr-FR", {
+      weekday: "long",
+      timeZone: "UTC",
+    }).format(date);
+    const mois = new Intl.DateTimeFormat("fr-FR", {
+      month: "long",
+      timeZone: "UTC",
+    }).format(date);
+    const libelle = `${jour.charAt(0).toLocaleUpperCase("fr-FR")}${jour.slice(1)} ${date.getUTCDate()} ${mois}`;
+    return `${libelle}${section.heure ? ` à ${section.heure.slice(0, 2)}h` : ""}`;
+  }
+
+  if (champ.calcul !== "DATE_SECTION") return null;
+
+  const dates = calculerDatesProgrammeSemaine(dateDebut);
+  const reunion = {
+    mercredi: dates.mercredi,
+    jeudi_00h: dates.jeudi,
+    vendredi: dates.vendredi,
+    dimanche_matin: dates.dimancheMatin,
+    dimanche_soir: dates.dimancheSoir,
+  }[section.cle];
+  return reunion
+    ? `${reunion.libelle}${section.heure ? ` à ${section.heure.slice(0, 2)}h` : ""}`
+    : null;
+}
+
 export async function GET(
   request: NextRequest,
   context: RouteContext
@@ -21,8 +63,7 @@ export async function GET(
   const contexte = await validerAuthentification(request);
   if (contexte instanceof NextResponse) return contexte;
 
-  const erreurRole = validerRole(contexte, ROLES_SECRETARIAT);
-  if (erreurRole) return erreurRole;
+  const roleProgramme = contexte.role === "ADMIN" ? "ADMIN" : "SECRETAIRE";
 
   const id = analyserId((await context.params).id);
   if (!id) return NextResponse.json({ erreur: "Identifiant de programme invalide." }, { status: 400 });
@@ -51,10 +92,86 @@ export async function GET(
     return NextResponse.json({ erreur: "Le modèle de ce programme est introuvable." }, { status: 409 });
   }
 
-  const structureComplete = programme.structure as ProgrammeStructure;
-  const valeursPartagees = programme.valeurs as Record<string, string>;
+  let structureComplete = programme.structure as ProgrammeStructure;
+  const valeursPartagees = { ...(programme.valeurs as Record<string, string>) };
+
+  if (template.cle === "PROGRAMME_ANNIVERSAIRE_ECC") {
+    const { data: sectionsTemplate, error: erreurSectionsTemplate } = await supabaseServer
+      .from("sections_templates")
+      .select("id, cle")
+      .eq("type_template_id", programme.type_template_id);
+
+    if (erreurSectionsTemplate) {
+      console.error("Erreur GET sections du modèle anniversaire ECC:", erreurSectionsTemplate);
+      return NextResponse.json({ erreur: "Impossible de compléter les sections standard du programme." }, { status: 500 });
+    }
+
+    const { data: champsTemplate, error: erreurChampsTemplate } = await supabaseServer
+      .from("champs_templates")
+      .select("section_id, cle, libelle, type_donnee, ordre, obligatoire, calcule, calcul, modifiable_par")
+      .in("section_id", (sectionsTemplate ?? []).map((section) => section.id))
+      .order("ordre");
+
+    if (erreurChampsTemplate) {
+      console.error("Erreur GET champs du modèle anniversaire ECC:", erreurChampsTemplate);
+      return NextResponse.json({ erreur: "Impossible de compléter les champs standard du programme." }, { status: 500 });
+    }
+
+    let structureModifiee = false;
+    structureComplete = {
+      ...structureComplete,
+      sections: structureComplete.sections.map((section) => {
+        const definition = sectionsTemplate?.find((item) => item.cle === section.cle);
+        if (!definition) return section;
+
+        const clesExistantes = new Set(section.champs.map((champ) => champ.cle));
+        const champsAjoutes = (champsTemplate ?? [])
+          .filter((champ) => champ.section_id === definition.id && !clesExistantes.has(champ.cle))
+          .map((champ) => ({
+            cle: champ.cle,
+            valueKey: `${section.cle}.${champ.cle}`,
+            libelle: champ.libelle,
+            typeDonnee: champ.type_donnee,
+            ordre: champ.ordre,
+            obligatoire: champ.obligatoire,
+            calcule: champ.calcule,
+            calcul: champ.calcul,
+            modifiablePar: champ.modifiable_par,
+          }));
+
+        if (champsAjoutes.length === 0) return section;
+        structureModifiee = true;
+        return {
+          ...section,
+          champs: [...section.champs, ...champsAjoutes].sort((a, b) => a.ordre - b.ordre),
+        };
+      }),
+    };
+
+    for (const section of structureComplete.sections) {
+      for (const champ of section.champs) {
+        if (champ.calcule && !valeursPartagees[champ.valueKey]) {
+          const valeur = obtenirValeurCalculee(section, champ, programme.date_debut);
+          if (valeur) valeursPartagees[champ.valueKey] = valeur;
+        }
+      }
+    }
+
+    if (structureModifiee) {
+      const { error: erreurReparation } = await supabaseServer
+        .from("programmes_semaine")
+        .update({ structure: structureComplete, valeurs: valeursPartagees })
+        .eq("id", id);
+
+      if (erreurReparation) {
+        console.error("Erreur de réparation de la fiche anniversaire ECC:", erreurReparation);
+        return NextResponse.json({ erreur: "Impossible de réparer les sections standard de cette fiche." }, { status: 500 });
+      }
+    }
+  }
+
   let valeursSecretaire: Record<string, string> = {};
-  if (contexte.role === "SECRETAIRE") {
+  if (roleProgramme === "SECRETAIRE") {
     const { data: saisieSecretaire, error: erreurSaisieSecretaire } = await supabaseServer
       .from("programmes_semaine_secretaires")
       .select("valeurs")
@@ -78,8 +195,8 @@ export async function GET(
       ...section,
       champs: section.champs.filter(
         (champ) => champ.calcule
-          || champ.modifiablePar === contexte.role
-          || (contexte.role === "SECRETAIRE" && champ.modifiablePar === "ADMIN")
+          || champ.modifiablePar === roleProgramme
+          || (roleProgramme === "SECRETAIRE" && champ.modifiablePar === "ADMIN")
       ),
     }))
     .filter((section) => section.champs.length > 0);
@@ -88,7 +205,7 @@ export async function GET(
   );
   const clesSecretaire = new Set(
     sectionsVisibles.flatMap((section) => section.champs
-      .filter((champ) => champ.modifiablePar === "SECRETAIRE" && !champ.calcule)
+      .filter((champ) => champ.modifiablePar === roleProgramme && !champ.calcule)
       .map((champ) => champ.valueKey))
   );
   const valeursVisibles = Object.fromEntries(
@@ -122,8 +239,7 @@ export async function PATCH(
   const contexte = await validerAuthentification(request);
   if (contexte instanceof NextResponse) return contexte;
 
-  const erreurRole = validerRole(contexte, ROLES_SECRETARIAT);
-  if (erreurRole) return erreurRole;
+  const roleProgramme = contexte.role === "ADMIN" ? "ADMIN" : "SECRETAIRE";
 
   const id = analyserId((await context.params).id);
   if (!id) return NextResponse.json({ erreur: "Identifiant de programme invalide." }, { status: 400 });
@@ -147,7 +263,7 @@ export async function PATCH(
 
   const { error } = await supabaseServer.rpc("rpc_update_programme_semaine_values", {
     p_programme_id: id,
-    p_role: contexte.role,
+    p_role: roleProgramme,
     p_user_id: contexte.userId,
     p_fields: payload,
   });

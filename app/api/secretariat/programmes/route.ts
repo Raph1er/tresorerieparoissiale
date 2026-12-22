@@ -1,14 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
-import { validerAuthentification, validerRole } from "@/middleware/auth.middleware";
+import { validerAuthentification } from "@/middleware/auth.middleware";
 import { supabaseServer } from "@/lib/supabase";
 import {
+  CLE_TEMPLATE_ANNIVERSAIRE_ECC,
+  CLE_TEMPLATE_SEMAINE_ASCENSION,
+  CLE_TEMPLATE_SEMAINE_PENTECOTE,
+  CLE_TEMPLATE_SEMAINE_PAQUES,
+  CLE_TEMPLATE_PREMIER_VENDREDI_JUILLET,
   calculerDatesProgrammeSemaine,
+  calculerDatesProgrammeAnniversaireECC,
+  calculerDatesProgrammeSemaineAscension,
+  calculerDatesPremierVendrediJuillet,
+  calculerDatesProgrammeSemainePentecote,
+  calculerDatesProgrammeSemainePascale,
+  semaineContientPremierJeudi,
   type ProgrammeChamp,
   type ProgrammeSection,
   type ProgrammeStructure,
 } from "@/utils/programme-semaine";
-
-const ROLES_SECRETARIAT = ["ADMIN", "SECRETAIRE"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -59,9 +68,6 @@ function formaterDateCalculee(
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const contexte = await validerAuthentification(request);
   if (contexte instanceof NextResponse) return contexte;
-
-  const erreurRole = validerRole(contexte, ROLES_SECRETARIAT);
-  if (erreurRole) return erreurRole;
 
   const dateDebut = request.nextUrl.searchParams.get("dateDebut");
   if (dateDebut) {
@@ -144,9 +150,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const contexte = await validerAuthentification(request);
   if (contexte instanceof NextResponse) return contexte;
-
-  const erreurRole = validerRole(contexte, ROLES_SECRETARIAT);
-  if (erreurRole) return erreurRole;
 
   let payload: unknown;
   try {
@@ -232,6 +235,39 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ erreur: "Le modèle choisi est introuvable ou désactivé." }, { status: 404 });
     }
 
+    let datesSpeciales = null;
+    if (
+      template.cle === CLE_TEMPLATE_SEMAINE_PAQUES
+      || template.cle === CLE_TEMPLATE_SEMAINE_PENTECOTE
+      || template.cle === CLE_TEMPLATE_SEMAINE_ASCENSION
+      || template.cle === CLE_TEMPLATE_PREMIER_VENDREDI_JUILLET
+      || template.cle === CLE_TEMPLATE_ANNIVERSAIRE_ECC
+    ) {
+      try {
+        switch (template.cle) {
+          case CLE_TEMPLATE_SEMAINE_PAQUES:
+            datesSpeciales = calculerDatesProgrammeSemainePascale(dateDebut);
+            break;
+          case CLE_TEMPLATE_SEMAINE_PENTECOTE:
+            datesSpeciales = calculerDatesProgrammeSemainePentecote(dateDebut);
+            break;
+          case CLE_TEMPLATE_SEMAINE_ASCENSION:
+            datesSpeciales = calculerDatesProgrammeSemaineAscension(dateDebut);
+            break;
+          case CLE_TEMPLATE_ANNIVERSAIRE_ECC:
+            datesSpeciales = calculerDatesProgrammeAnniversaireECC(dateDebut);
+            break;
+          default:
+            datesSpeciales = calculerDatesPremierVendrediJuillet(dateDebut);
+        }
+      } catch (error) {
+        return NextResponse.json(
+          { erreur: error instanceof Error ? error.message : "Date de semaine spéciale invalide." },
+          { status: 400 }
+        );
+      }
+    }
+
     const { data: programmeExistant, error: erreurProgrammeExistant } = await supabaseServer
       .from("programmes_semaine")
       .select("id")
@@ -300,6 +336,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           ordre: section.ordre,
           jourDecalage: section.jour_decalage,
           heure: section.heure,
+          ...(datesSpeciales && (
+            section.cle.startsWith("culte_pascal_")
+            || section.cle.startsWith("culte_pentecote_")
+            || section.cle === "culte_ascension_jeudi_1000"
+          )
+            ? { dateReunion: datesSpeciales.jours[section.jour_decalage ?? -1]?.date }
+            : {}),
           champs: (champs ?? [])
             .filter((champ) => champ.section_id === section.id)
             .map((champ) => ({
@@ -315,6 +358,85 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             })),
         })),
     };
+
+    if (
+        semaineContientPremierJeudi(dateDebut)
+        && !structure.sections.some((section) => section.cle === "jeudi_00h")
+    ) {
+        const { data: modelePremierJeudi, error: erreurModelePremierJeudi } = await supabaseServer
+          .from("types_templates")
+          .select("id")
+          .eq("cle", "PROGRAMME_SEMAINE_PREMIER_JEUDI")
+          .maybeSingle();
+
+        if (erreurModelePremierJeudi) throw erreurModelePremierJeudi;
+        if (!modelePremierJeudi) {
+          throw new Error("Le modèle de référence du premier jeudi est introuvable ou désactivé.");
+        }
+
+        const { data: sectionPremierJeudi, error: erreurSectionPremierJeudi } = await supabaseServer
+          .from("sections_templates")
+          .select("id, cle, libelle, ordre, jour_decalage, heure")
+          .eq("type_template_id", modelePremierJeudi.id)
+          .eq("cle", "jeudi_00h")
+          .maybeSingle();
+
+        if (erreurSectionPremierJeudi) throw erreurSectionPremierJeudi;
+        if (!sectionPremierJeudi) {
+          throw new Error("La section du culte du premier jeudi est introuvable.");
+        }
+
+        const { data: champsPremierJeudi, error: erreurChampsPremierJeudi } = await supabaseServer
+          .from("champs_templates")
+          .select("cle, libelle, type_donnee, ordre, obligatoire, calcule, calcul, modifiable_par")
+          .eq("section_id", sectionPremierJeudi.id)
+          .order("ordre");
+
+        if (erreurChampsPremierJeudi) throw erreurChampsPremierJeudi;
+
+        const champsUtilises = (champsPremierJeudi ?? [])
+          .filter((champ) => champ.cle !== "Lecteur")
+          .map((champ) => ({
+            cle: champ.cle,
+            valueKey: `${sectionPremierJeudi.cle}.${champ.cle}`,
+            libelle: champ.libelle,
+            typeDonnee: champ.type_donnee,
+            ordre: champ.ordre,
+            obligatoire: champ.obligatoire,
+            calcule: champ.calcule,
+            calcul: champ.calcul,
+            modifiablePar: champ.modifiable_par,
+          }));
+
+        for (const [cle, libelle, ordre] of [
+          ["Lecteur_Langue_locale", "Lecteur - langue locale", 5],
+          ["Lecteur_Langue_francaise", "Lecteur - langue française", 6],
+        ] as const) {
+          if (champsUtilises.some((champ) => champ.cle === cle)) continue;
+          champsUtilises.push({
+            cle,
+            valueKey: `${sectionPremierJeudi.cle}.${cle}`,
+            libelle,
+            typeDonnee: "TEXTE",
+            ordre,
+            obligatoire: false,
+            calcule: false,
+            calcul: null,
+            modifiablePar: "SECRETAIRE",
+          });
+        }
+        champsUtilises.sort((champA, champB) => champA.ordre - champB.ordre);
+
+        structure.sections.push({
+          cle: sectionPremierJeudi.cle,
+          libelle: sectionPremierJeudi.libelle,
+          ordre: sectionPremierJeudi.ordre,
+          jourDecalage: sectionPremierJeudi.jour_decalage,
+          heure: sectionPremierJeudi.heure,
+          dateReunion: dates.jeudi.date,
+          champs: champsUtilises,
+        });
+    }
 
     let totalJoursGeneres = 0;
     for (const regle of regles) {
@@ -376,7 +498,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     if (regles.length > 0 && totalJoursGeneres === 0) {
       return NextResponse.json(
-        { erreur: "Ce modèle s’applique aux semaines contenant au moins une date du 18 au 24 décembre ou le 31 décembre." },
+        { erreur: "La semaine sélectionnée ne contient aucune date prévue par ce modèle." },
         { status: 400 }
       );
     }
@@ -405,7 +527,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .insert({
         type_template_id: template.id,
         date_debut: dateDebut,
-        date_fin: dates.dimancheMatin.date,
+        date_fin: datesSpeciales?.dateFin ?? dates.dimancheMatin.date,
         version_template: template.version,
         structure,
         valeurs,

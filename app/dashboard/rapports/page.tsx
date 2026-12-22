@@ -13,6 +13,7 @@ import {
   Search,
 } from "lucide-react";
 import { getParoisseReportHeaderLines } from "@/lib/paroisse-config";
+import type { Paroisse } from "@/types/paroisse";
 
 function getTodayInputValue(): string {
   const date = new Date();
@@ -146,6 +147,7 @@ export default function DashboardRapportsPage() {
   // 1) telechargement local
   // 2) envoi par email
   async function construirePdfRapport(): Promise<{ dataUri: string; fileName: string }> {
+    const { paroisse } = await fetchWithAuth<{ paroisse: Paroisse }>("/api/profile/paroisse");
     const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
       import("jspdf"),
       import("jspdf-autotable"),
@@ -159,7 +161,7 @@ export default function DashboardRapportsPage() {
       "EGLISE DU CHRISTIANISME CELESTE",
       "SAINT SIEGE DE PORTO-NOVO",
       "DIOCESE DU BENIN",
-      ...getParoisseReportHeaderLines(),
+      ...getParoisseReportHeaderLines(paroisse),
       "Administration Paroissiale",
     ];
 

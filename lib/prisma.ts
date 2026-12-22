@@ -144,6 +144,7 @@ function normalizeUtilisateur(row: AnyRecord): AnyRecord {
     motDePasse: row.mot_de_passe,
     role: row.role,
     actif: row.actif,
+    paroisseId: row.paroisse_id,
     creeLe: toDateOrNull(row.cree_le),
     modifieLe: toDateOrNull(row.modifie_le),
   };
@@ -329,6 +330,7 @@ const utilisateurDelegate = {
       mot_de_passe: args.data.motDePasse,
       role: args.data.role,
       actif: args.data.actif ?? true,
+      paroisse_id: args.data.paroisseId,
     };
 
     const { data, error } = await supabaseServer
@@ -368,6 +370,7 @@ const utilisateurDelegate = {
     if (args.data.email !== undefined) payload.email = String(args.data.email).toLowerCase();
     if (args.data.role !== undefined) payload.role = args.data.role;
     if (args.data.actif !== undefined) payload.actif = args.data.actif;
+    if (args.data.paroisseId !== undefined) payload.paroisse_id = args.data.paroisseId;
     if (args.data.motDePasse !== undefined) payload.mot_de_passe = args.data.motDePasse;
 
     const { data, error } = await supabaseServer

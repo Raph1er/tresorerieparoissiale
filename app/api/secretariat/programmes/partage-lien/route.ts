@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase";
-import { validerAuthentification, validerRole } from "@/middleware/auth.middleware";
+import { validerAuthentification } from "@/middleware/auth.middleware";
 
 export const runtime = "nodejs";
 
-const ROLES_SECRETARIAT = ["ADMIN", "SECRETAIRE"];
 const BUCKET_PROGRAMMES = "programmes-pdf-temporaires";
 const TAILLE_MAX_PDF = 4 * 1024 * 1024;
 const DUREE_LIEN_SECONDES = 14 * 24 * 60 * 60;
@@ -62,9 +61,6 @@ async function nettoyerPdfSiNecessaire(fichierNouveau: string): Promise<void> {
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const contexte = await validerAuthentification(request);
   if (contexte instanceof NextResponse) return contexte;
-
-  const erreurRole = validerRole(contexte, ROLES_SECRETARIAT);
-  if (erreurRole) return erreurRole;
 
   let formulaire: FormData;
   try {
