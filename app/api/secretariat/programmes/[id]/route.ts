@@ -205,7 +205,7 @@ export async function GET(
   );
   const clesSecretaire = new Set(
     sectionsVisibles.flatMap((section) => section.champs
-      .filter((champ) => champ.modifiablePar === roleProgramme && !champ.calcule)
+      .filter((champ) => champ.modifiablePar === "SECRETAIRE" && !champ.calcule)
       .map((champ) => champ.valueKey))
   );
   const valeursVisibles = Object.fromEntries(
