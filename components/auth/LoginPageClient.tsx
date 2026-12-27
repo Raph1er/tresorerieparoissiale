@@ -20,12 +20,22 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Button, Label, TextInput } from "flowbite-react";
 import Image from "next/image";
 import { Icon } from "@iconify/react";
-import { getAuthToken, isTokenExpired, setSession } from "@/lib/client-auth";
+import { getAuthToken, getAuthUser, isTokenExpired, setSession } from "@/lib/client-auth";
 import Logo from "@/components/layout/Logo";
 
 const messageBlocks = [
   "Bienvenue dans la gestion complète de l'administration de votre paroisse ! 👌",
 ];
+
+function obtenirDestination(role: string | undefined, nextPath: string | null): string {
+  if (nextPath !== null) {
+    return nextPath;
+  }
+
+  return role === "SECRETAIRE"
+    ? "/dashboard/secretariat/programme-semaine"
+    : "/dashboard";
+}
 
 export default function LoginPageClient() {
   const router = useRouter();
@@ -33,7 +43,7 @@ export default function LoginPageClient() {
 
   // Si ?next=/dashboard/transactions est présent, on le respecte après connexion.
   const nextPath = useMemo(
-    () => searchParams.get("next") ?? "/dashboard",
+    () => searchParams.get("next"),
     [searchParams],
   );
 
@@ -50,7 +60,7 @@ export default function LoginPageClient() {
   useEffect(() => {
     const token = getAuthToken();
     if (token && !isTokenExpired(token)) {
-      router.replace(nextPath);
+      router.replace(obtenirDestination(getAuthUser()?.role, nextPath));
       return;
     }
 
@@ -102,7 +112,7 @@ export default function LoginPageClient() {
       }
 
       setSession(data.token, data.utilisateur);
-      router.push(nextPath);
+      router.push(obtenirDestination(data.utilisateur?.role, nextPath));
     } catch (error) {
       setErreur(error instanceof Error ? error.message : "Erreur inconnue");
     } finally {
