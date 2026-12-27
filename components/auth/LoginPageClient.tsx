@@ -24,7 +24,7 @@ import { getAuthToken, isTokenExpired, setSession } from "@/lib/client-auth";
 import Logo from "@/components/layout/Logo";
 
 const messageBlocks = [
-  "Bienvenue dans la gestion complète de l'administration de votre paroisse ! 😍",
+  "Bienvenue dans la gestion complète de l'administration de votre paroisse ! 👌",
 ];
 
 export default function LoginPageClient() {
