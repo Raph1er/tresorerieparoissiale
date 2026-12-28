@@ -531,7 +531,11 @@ export async function telechargerProgrammePdf(
     doc.text(`Page ${page} / ${pages}`, largeurPage - 9, hauteurPage - 4, { align: "right" });
   }
 
-  const fileName = `programme-semaine-${programme.dateDebut}-au-${programme.dateFin}.pdf`;
+  const maintenant = new Date();
+  const heureTelechargement = [maintenant.getHours(), maintenant.getMinutes(), maintenant.getSeconds()]
+    .map((valeur) => String(valeur).padStart(2, "0"))
+    .join("-");
+  const fileName = `programme-semaine-${programme.dateDebut}-au-${programme.dateFin}-${heureTelechargement}.pdf`;
   const blob = doc.output("blob");
   doc.save(fileName);
   return { blob, fileName };
